@@ -30,6 +30,7 @@
 #include "atom_conversion.h"
 #include "co2_decision.h"
 #include "co2_formatter.h"
+#include "horodatage.h"
 
 /* Etat d'initialisation et de prechauffage du systeme (memoire statique). */
 static bool s_sensorInitialized = false;
@@ -107,14 +108,14 @@ static void Init_Hardware(void)
     s_timeInitialized = SystemTime_Init();
     if (!s_timeInitialized)
     {
-        PRINTF("ERREUR : initialisation de la base de temps impossible.\r\n");
+        Log_Printf("ERREUR : initialisation de la base de temps impossible.\r\n");
     }
 
     /* Initialiser le convertisseur ADC du capteur de CO2. */
     s_sensorInitialized = MG811_Init();
     if (!s_sensorInitialized)
     {
-        PRINTF("ERREUR : initialisation du capteur CO2 impossible.\r\n");
+        Log_Printf("ERREUR : initialisation du capteur CO2 impossible.\r\n");
         Turn_On_Red_LED();
     }
 
@@ -139,7 +140,7 @@ static void Process_Warmup_Phase(void)
         s_warmupCompleted = true;
         Turn_Off_Green_LED();
         PeriodicTimer_Init(&s_acquisitionTimer, SYSTEM_ACQUISITION_PERIOD_MS, true);
-        PRINTF("Capteur pret : demarrage des mesures toutes les 5 secondes.\r\n");
+        Log_Printf("Capteur pret : demarrage des mesures toutes les 5 secondes.\r\n");
         return;
     }
 
@@ -151,7 +152,7 @@ static void Process_Warmup_Phase(void)
     if (PeriodicTimer_IsDue(&s_warmupLogTimer))
     {
         remainingSec = CO2_DEFAULT_WARMUP_SEC - elapsedSec;
-        PRINTF(MSG_WARMUP_UART_FMT, (unsigned int)remainingSec);
+        Log_Printf(MSG_WARMUP_UART_FMT, (unsigned int)remainingSec);
     }
 }
 
@@ -176,7 +177,7 @@ static void Process_CO2_Cycle(void)
 
     if (!s_sensorInitialized)
     {
-        PRINTF("ERREUR : capteur CO2 non initialise.\r\n");
+        Log_Printf("ERREUR : capteur CO2 non initialise.\r\n");
         Turn_On_Red_LED();
         return;
     }
@@ -185,7 +186,7 @@ static void Process_CO2_Cycle(void)
     voltage = Get_Sensor_Voltage();
     if (!isfinite(voltage) || (voltage < 0.0f))
     {
-        PRINTF("ERREUR : lecture ADC invalide.\r\n");
+        Log_Printf("ERREUR : lecture ADC invalide.\r\n");
         Turn_On_Red_LED();
         return;
     }
@@ -194,7 +195,7 @@ static void Process_CO2_Cycle(void)
     co2Ppm = Calculate_CO2_PPM(voltage);
     if (!isfinite(co2Ppm))
     {
-        PRINTF("ERREUR : calcul de concentration CO2 impossible.\r\n");
+        Log_Printf("ERREUR : calcul de concentration CO2 impossible.\r\n");
         Turn_On_Red_LED();
         return;
     }
@@ -202,7 +203,7 @@ static void Process_CO2_Cycle(void)
     /* Etape 4 : Affichage sur le terminal serie au format normalise */
     if (Format_CO2_Serial_Line(co2Ppm, serialLine, sizeof(serialLine)))
     {
-        PRINTF("%s", serialLine);
+        Log_Printf("%s", serialLine);
     }
 
     /* Etape 5 : Verification du seuil d'alerte (1000 ppm avec hysteresis 950 ppm) */
