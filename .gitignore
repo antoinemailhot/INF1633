@@ -26,3 +26,6 @@ Thumbs.db
 
 # Parametres locaux generes par MCUXpresso / Eclipse
 INF1633/.settings/language.settings.xml
+/.metadata/
+.mcuxpressoide_packages_support/
+*.launch
