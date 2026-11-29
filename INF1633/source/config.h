@@ -29,7 +29,7 @@ extern "C" {
  * - CO2_SENSOR_MQ135   : forcer le module Flying-Fish MQ-135
  */
 #ifndef CO2_SENSOR_SELECTION_MODE
-#define CO2_SENSOR_SELECTION_MODE       CO2_SENSOR_AUTO
+#define CO2_SENSOR_SELECTION_MODE       CO2_SENSOR_MQ135
 #endif
 
 /*
@@ -194,9 +194,12 @@ extern "C" {
 #define MQ135_RL_KOHM                   (1.0f)
 #endif
 
-/* Resistance de base R0 en air pur calibree (en kOhms). */
+/* Resistance de base R0 en air pur calibree (en kOhms).
+ * Calibration du 2026-11-28 apres 20 min de chauffe : A0 = 94 mV (pont 1k/1k),
+ * donc Vout = 0.188 V, Rs = 1 k * (5 - 0.188) / 0.188 = 25.6 k,
+ * R0 = Rs / 0.64 (rapport Rs/R0 de la courbe a 400 ppm) = 40 k. */
 #ifndef MQ135_R0_DEFAULT_KOHM
-#define MQ135_R0_DEFAULT_KOHM           (10.0f)
+#define MQ135_R0_DEFAULT_KOHM           (40.0f)
 #endif
 
 /* Rapport Rs / R0 en air pur (400 ppm CO2) selon la courbe caracteristique. */
@@ -218,7 +221,7 @@ extern "C" {
 
 /* Facteur d'attenuation du pont diviseur vers l'entree ADC 3.3 V : R2 / (R1 + R2). */
 #ifndef MQ135_VOLTAGE_DIVIDER_RATIO
-#define MQ135_VOLTAGE_DIVIDER_RATIO     (1.0f)
+#define MQ135_VOLTAGE_DIVIDER_RATIO     (0.5f)
 #endif
 
 /* Temps de prechauffage specifique au module MQ-135 (en secondes). */
