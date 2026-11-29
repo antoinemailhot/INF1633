@@ -81,6 +81,11 @@ extern "C" {
 /* Seuil de desactivation de l'alerte avec hysteresis (950 ppm par defaut). */
 #define CO2_RELEASE_THRESHOLD_PPM       (CO2_THRESHOLD_PPM - CO2_ALERT_HYSTERESIS_PPM)
 
+/* Seuil d'alerte de temperature du BMP280 (en degres Celsius) pour la DEL rouge. */
+#ifndef TEMP_ALERT_THRESHOLD_C
+#define TEMP_ALERT_THRESHOLD_C          (30)
+#endif
+
 /* Concentration de reference de l'air ambiant sain (en ppm). */
 #ifndef CO2_AMBIENT_REFERENCE_PPM
 #define CO2_AMBIENT_REFERENCE_PPM       (400.0f)

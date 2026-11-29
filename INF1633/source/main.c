@@ -10,7 +10,8 @@
  * - Sequence nominale stricte :
  *   Clignotement vert -> Lecture -> Calcul -> Affichage -> Verification Seuil -> Attente ;
  * - Allocation 100 % statique (aucune fuite memoire) et supervision sans blocage ;
- * - Temperature et pression (BMP280) et affichage sur l'ecran LCD 16x2 (bus I2C1).
+ * - Temperature et pression (BMP280) et affichage sur l'ecran LCD 16x2 (bus I2C1) ;
+ * - DEL Rouge allumee si le CO2 ou la temperature (> 30 C) est en alerte.
  */
 
 #include <stdint.h>
@@ -205,12 +206,14 @@ static void Process_CO2_Cycle(void)
     char lcdLine[LCD_LINE_LENGTH + 1U];
     int32_t temperature;     /* en centiemes de degre (2534 = 25.34 C) */
     uint32_t pressure;       /* en Pa (101325 = 1013.25 hPa) */
+    bool tempAlert = false;
 
     /* Etape 1 : Clignotement vert (impulsion non-bloquante de debut de cycle) */
     Turn_On_Green_LED();
     PulseTimer_Trigger(&s_greenLedPulse, LED_PULSE_DURATION_MS);
 
-    /* Etapes 2 et 4 pour le BMP280 : lecture, affichage UART et LCD (ligne 1). */
+    /* Etapes 2 et 4 pour le BMP280 : lecture, affichage UART et LCD (ligne 1),
+     * puis comparaison avec le seuil de temperature (verifie a l'etape 5). */
     if (s_bmpInitialized && BMP280_Read(&temperature, &pressure))
     {
         Log_Printf("Temperature : %d.%02d C | Pression : %u.%02u hPa\r\n",
@@ -221,6 +224,12 @@ static void Process_CO2_Cycle(void)
                  (int)(temperature / 100), (int)((temperature % 100) / 10),
                  (unsigned int)(pressure / 100U));
         Show_LCD_Line(0U, lcdLine);
+
+        tempAlert = (temperature > (TEMP_ALERT_THRESHOLD_C * 100));
+        if (tempAlert)
+        {
+            Log_Printf("ALERTE : temperature superieure a %d C.\r\n", TEMP_ALERT_THRESHOLD_C);
+        }
     }
     else
     {
@@ -264,19 +273,18 @@ static void Process_CO2_Cycle(void)
              (unsigned int)co2Ppm, (unsigned int)(SystemTime_GetSeconds() / 60U));
     Show_LCD_Line(1U, lcdLine);
 
-    /* Etape 5 : Verification du seuil d'alerte (1000 ppm avec hysteresis 950 ppm) */
+    /* Etape 5 : Verification des seuils d'alerte :
+     * - CO2 : 1000 ppm avec hysteresis 950 ppm ;
+     * - Temperature : 30 C (BMP280).
+     * La DEL Rouge reste allumee tant qu'une des deux alertes est active. */
     status = Evaluate_CO2_Level(co2Ppm);
-    if (status == CO2_STATUS_ALERT)
+    if ((status != CO2_STATUS_NORMAL) || tempAlert)
     {
         Turn_On_Red_LED();
-    }
-    else if (status == CO2_STATUS_NORMAL)
-    {
-        Turn_Off_Red_LED();
     }
     else
     {
-        Turn_On_Red_LED();
+        Turn_Off_Red_LED();
     }
 }
 
