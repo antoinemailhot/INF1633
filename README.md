@@ -32,8 +32,8 @@ Développer un programme en langage C/C++ sur la carte NXP FRDM-KL27Z (microcont
 Le système utilise notamment :
 
 - Le capteur BMP280 pour mesurer la température et la pression atmosphérique via le bus I²C.
-- Le module DFRobot Gravity Analog CO₂ Gas Sensor V1.2 (SEN0159), intégrant une sonde MG-811, pour mesurer le CO₂ au moyen d'une entrée analogique ADC.
-- Un écran LCD pour l'affichage local des mesures.
+- Le module MQ-135 (*Flying-Fish*) pour estimer la concentration de CO₂ au moyen d'une entrée analogique ADC.
+- Un écran LCD 16x2 avec module I²C (PCF8574) pour l'affichage local des mesures.
 - Une console série UART pour la transmission des données.
 - Des DEL pour signaler le fonctionnement normal et les situations d'alerte.
 
@@ -41,57 +41,40 @@ L'architecture logicielle doit permettre de prendre en charge différents capteu
 
 ---
 
-### 🛠️ Matériel et capteurs (configuration par défaut)
+### 🛠️ Matériel et capteurs utilisés
 
 - **Microcontrôleur :** Carte NXP FRDM-KL27Z (`MKL27Z64VLH4`).
 
-- **Capteur de température et de pression :** BMP280.
-  - Interface : bus I²C.
+- **Capteur de température et de pression :** BMP280 (module HW-611).
+  - Interface : bus I²C1, adresse `0x76`.
+  - Alimentation : **3,3 V seulement** (le module n'a pas de régulateur).
   - Mesures : température en °C et pression atmosphérique en hPa.
 
-- **Capteur de CO₂ principal (module par défaut) :** DFRobot Gravity — Analog CO₂ Gas Sensor V1.2 (**SKU : SEN0159**, sonde MG-811).
-  - **Interface :** sortie analogique (ADC), et non I²C.
-  - **Connecteur Gravity à trois broches :**
-    - Jaune : signal analogique `A`.
-    - Rouge : alimentation `VCC` de 5 V.
-    - Noir : masse `GND`.
-  - **Plage de mesure annoncée :** 0 à 10 000 ppm.
-  - **Seuil d'alerte :** 1000 ppm pour l'activation de la DEL rouge.
-  - **Alimentation :** 5 V DC.
-  - Le module intègre un circuit élévateur de tension fournissant environ 6 V au chauffage de la sonde.
-  - **Consommation du chauffage :** environ 200 mA.
+- **Capteur de CO₂ :** module MQ-135 (*Flying-Fish*).
+  - Module bleu à quatre broches : `AO`, `DO`, `GND` et `VCC` (seule `AO` est utilisée).
+  - Alimentation : 5 V (élément chauffant).
+  - `AO` peut atteindre 5 V : elle passe par un **pont diviseur 1 kΩ / 1 kΩ** (ratio 0,5) avant l'entrée `A0`, donc au plus 2,5 V sur l'ADC.
+  - La résistance du capteur diminue lorsque la concentration de gaz augmente : la tension sur `A0` monte.
+  - Calibration de `R0` en air ambiant (voir la section *Calibration du MQ-135*).
 
-- **Comportement du signal analogique MG-811 :**
-  - La tension de sortie analogique diminue lorsque la concentration de CO₂ augmente.
-  - La valeur ADC brute ne représente pas directement une concentration en ppm.
-  - Une conversion en ppm nécessite une caractérisation et une calibration adaptées au capteur.
+- **Écran :** LCD 16x2 (contrôleur HD44780) avec module I²C PCF8574.
+  - Interface : bus I²C1 (partagé avec le BMP280), adresse `0x27`.
+  - Alimentation : **5 V** (en 3,3 V, rien ne s'affiche).
 
-- **Sécurité électrique du SEN0159 :**
-  - La sortie analogique pouvant atteindre 5 V, elle ne doit jamais être reliée directement à une entrée ADC de la FRDM-KL27Z.
-  - Un pont diviseur de tension doit être installé entre la sortie analogique du module et l'entrée ADC.
-  - La tension appliquée à l'entrée ADC doit respecter les limites électriques du microcontrôleur, notamment la limite de 3,3 V retenue pour cette interface.
-  - Les valeurs des résistances du pont diviseur doivent être calculées et validées avant le branchement.
-  - La capacité de l'alimentation 5 V de la carte doit être vérifiée pour supporter la consommation du module.
-
-- **Capteur secondaire optionnel :** Module générique MQ-135 (*Flying-Fish*).
-  - Module bleu à quatre broches : `AO`, `DO`, `GND` et `VCC`.
-  - `AO` : sortie analogique exploitable par une entrée ADC.
-  - `DO` : sortie numérique indiquant le dépassement du seuil configuré sur le module.
-  - Utilisation prévue : surveillance complémentaire de la qualité de l'air.
-  - Ce module ne remplace pas automatiquement le SEN0159 pour une mesure spécifique du CO₂.
+- **Capteur prévu initialement :** DFRobot Gravity SEN0159 (sonde MG-811). Il n'a pas été utilisé, faute de matériel disponible. Le code de conversion correspondant est conservé dans `atom_conversion.c`, et le capteur actif est choisi avec `CO2_SENSOR_SELECTION_MODE` dans `config.h` (actuellement `CO2_SENSOR_MQ135`).
 
 ---
 
 ### 🔍 Alignement avec les exigences générales du cours
 
 - **Utilisation de la carte KL27Z :** le microcontrôleur MKL27Z64VLH4 orchestre le système.
-- **Communication avec les capteurs :** utilisation du bus I²C pour le BMP280 et des entrées ADC pour le SEN0159 et, éventuellement, le MQ-135.
+- **Communication avec les capteurs :** bus I²C pour le BMP280 et l'écran LCD, entrée ADC pour le MQ-135.
 - **Affichage LCD :** présentation locale des mesures environnementales.
 - **Communication série :** transmission des données par UART.
 - **Indicateurs visuels :** utilisation des DEL verte et rouge pour indiquer l'état du système et les alarmes.
 - **Horloge interne :** utilisation des compteurs et mécanismes temporels du microcontrôleur pour gérer les cycles d'acquisition et l'horodatage.
 
-**Note concernant l'exigence de deux capteurs I²C :** le BMP280 utilise I²C, tandis que le SEN0159 utilise une sortie analogique ADC. Le matériel actuellement confirmé ne fournit donc qu'un seul capteur I²C. Si l'exigence pédagogique impose strictement deux capteurs I²C, un deuxième capteur compatible devra être ajouté ou une validation devra être obtenue auprès de l'enseignant.
+**Note concernant l'exigence de deux capteurs I²C :** deux périphériques partagent le bus I²C (le BMP280 et l'écran LCD), mais le MQ-135 utilise une sortie analogique ADC. Le système ne comporte donc qu'un seul *capteur* I²C. Si l'exigence pédagogique impose strictement deux capteurs I²C, une validation doit être obtenue auprès de l'enseignant.
 
 ---
 
@@ -106,25 +89,31 @@ Le système prévoit un cycle d'acquisition nominal toutes les cinq secondes.
   - Lecture de la pression atmosphérique en hPa.
   - Communication par I²C.
 
-- **SEN0159 / MG-811 :**
-  - Acquisition de la valeur brute du signal analogique par ADC.
-  - Conversion éventuelle de la valeur brute en ppm dans une couche logicielle distincte.
-  - Application d'une calibration appropriée avant d'utiliser les valeurs en ppm pour les alertes.
-
-- **MQ-135 (optionnel) :**
-  - Acquisition analogique par ADC ou lecture numérique de la sortie DO.
-  - Traitement distinct de celui du SEN0159.
+- **MQ-135 :**
+  - Lecture de la tension analogique sur `A0` par l'ADC (12 bits).
+  - Conversion en ppm dans une couche logicielle distincte (`atom_conversion.c`), avec la courbe du MQ-135 et la valeur `R0` calibrée.
+  - Préchauffage de 60 secondes au démarrage avant les premières mesures.
 
 #### 2. Affichage des mesures
 
-- **Local :** affichage des données environnementales sur l'écran LCD.
-- **À distance :** transmission et mise en forme des données sur la console série UART.
+- **Local (LCD 16x2), rafraîchi toutes les 5 secondes :**
+  ```text
+  23.8C  1000hPa
+  CO2: 456ppm  12m
+  ```
+  La ligne 2 indique aussi le nombre de minutes depuis le démarrage. Pendant le préchauffage, l'écran affiche `Preparation...` / `Patientez  55 s`.
+- **À distance (console série UART, 115200 bauds) :** chaque ligne commence par la date et l'heure.
+  ```text
+  [2026-11-28 21:45:04] Temperature : 23.92 C | Pression : 1000.19 hPa
+  [2026-11-28 21:45:04] Concentration CO2 : 467.4 ppm
+  ```
 
 #### 3. Indicateurs visuels et alertes
 
 - **Fonctionnement normal :** clignotement de la DEL verte à chaque cycle de lecture réussi, nominalement toutes les cinq secondes.
-- **Alerte température :** activation de la DEL rouge si la température dépasse 30 °C.
-- **Alerte CO₂ :** activation de la DEL rouge si la concentration mesurée dépasse 1000 ppm.
+- **Alerte température :** activation de la DEL rouge si la température dépasse 30 °C (`TEMP_ALERT_THRESHOLD_C`).
+- **Alerte CO₂ :** activation de la DEL rouge à partir de 1000 ppm, désactivation sous 950 ppm (hystérésis).
+- La DEL rouge reste allumée tant qu'au moins une des deux alertes est active.
 - **Gestion des erreurs :** possibilité de signaler une erreur d'acquisition ou une défaillance d'initialisation d'un capteur.
 
 ---
@@ -133,13 +122,22 @@ Le système prévoit un cycle d'acquisition nominal toutes les cinq secondes.
 
 Le logiciel doit être organisé en modules indépendants afin de faciliter l'ajout, le remplacement et la maintenance des capteurs.
 
-Les responsabilités prévues sont les suivantes :
+Les modules du dossier `INF1633/source/` sont les suivants :
 
-- **Pilote MG-811 (`sensor_mg811.c/.h`) :** acquisition analogique brute de référence pour la sonde MG-811.
-- **Pilote SEN0159 (`sensor_sen0159.c/.h`) :** gestion du module DFRobot Gravity utilisé comme capteur de CO₂ par défaut.
-- **Pilote MQ-135 (`sensor_mq135.c/.h`) :** gestion facultative du module de qualité de l'air.
-- **Pilote BMP280 (`sensor_bmp280.c/.h`) :** communication I²C et acquisition de la température et de la pression.
-- **Couche applicative :** orchestration des acquisitions, gestion des seuils, affichage et transmission des données.
+| Module | Rôle |
+|---|---|
+| `main.c` | Boucle principale : préchauffage, cycle de 5 s, affichage et alertes |
+| `config.h` | Paramètres du projet (seuils, capteur actif, calibration) |
+| `system_time.c/.h` | Base de temps de 1 ms (SysTick) et minuteries non bloquantes |
+| `led_driver.c/.h` | DEL verte et rouge |
+| `sensor_mg811.c/.h` | Lecture de l'ADC sur `A0` (utilisé pour le MQ-135) |
+| `atom_conversion.c/.h` | Conversion tension → ppm (MQ-135 ou SEN0159) |
+| `co2_decision.c/.h` | Seuil d'alerte CO₂ avec hystérésis |
+| `co2_formatter.c/.h` | Mise en forme de la ligne CO₂ pour l'UART |
+| `i2c_bus.c/.h` | Bus I²C1 partagé (lecture et écriture de registres) |
+| `sensor_bmp280.c/.h` | BMP280 : calibration d'usine et compensation entière de la fiche technique Bosch |
+| `lcd_i2c.c/.h` | Écran LCD 16x2 par le PCF8574 (mode 4 bits) |
+| `horodatage.c/.h` | `Log_Printf()` : ajoute la date et l'heure à chaque message UART |
 
 Les pilotes spécifiques doivent rester indépendants de la logique applicative. Les fonctions d'acquisition brute doivent être séparées des fonctions de calibration, de filtrage et de conversion en unités physiques.
 
@@ -149,13 +147,12 @@ La compatibilité entre différents capteurs doit également tenir compte de leu
 
 ### 🔌 Interfaces matérielles
 
-| Composant | Interface | Fonction |
-|---|---|---|
-| BMP280 | I²C | Température et pression |
-| SEN0159 / MG-811 | ADC | Acquisition analogique du CO₂ |
-| MQ-135 | ADC / GPIO | Qualité de l'air |
-| Écran LCD | Selon le modèle retenu | Affichage local |
-| Console série | UART | Transmission des données |
+| Composant | Interface | Broches FRDM-KL27Z | Alimentation |
+|---|---|---|---|
+| BMP280 (HW-611) | I²C1, `0x76` | SDA = D14 (PTD6, J2[18]), SCL = D15 (PTD7, J2[20]) | 3,3 V |
+| Écran LCD 16x2 + PCF8574 | I²C1, `0x27` | mêmes SDA / SCL que le BMP280 | 5 V |
+| MQ-135 | ADC0_SE1 | `AO` → pont 1 kΩ / 1 kΩ → A0 (PTE16, J4[2]) | 5 V |
+| Console série | UART (OpenSDA) | port USB `SDA` de la carte, 115200 bauds | — |
 
 Les broches, les canaux ADC et les paramètres de communication doivent être documentés dans les pilotes correspondants.
 
@@ -167,7 +164,7 @@ Toute entrée analogique doit respecter les limites électriques du microcontrô
 
 - Période nominale d'acquisition : 5 secondes.
 - Gestion des délais d'initialisation et de stabilisation propres aux capteurs.
-- Horodatage des mesures à l'aide des mécanismes temporels du microcontrôleur.
+- Horodatage des messages UART : la carte n'a pas de pile pour garder l'heure. L'heure de départ est celle de la compilation (`__DATE__`, `__TIME__`), à laquelle on ajoute les secondes depuis le démarrage. Il faut donc compiler et flasher juste avant l'utilisation.
 - Séparation entre l'acquisition des données et leur affichage afin de limiter les blocages de la boucle principale.
 
 ---
@@ -447,6 +444,8 @@ Le pilote `sensor_mg811.c/.h` fournit une interface d'acquisition analogique bru
 
 Il sépare l'accès matériel ADC de la logique applicative et ne réalise pas directement la conversion de la valeur brute en concentration de CO₂.
 
+Malgré son nom, ce pilote lit simplement l'entrée `A0` : il sert aujourd'hui à lire le MQ-135.
+
 #### 2. Configuration matérielle actuelle
 
 | Paramètre | Valeur |
@@ -528,6 +527,22 @@ La calibration automatique du convertisseur ADC n'est pas encore effectuée par 
 
 ---
 
+### 🧪 Calibration du MQ-135
+
+La valeur `R0` (résistance du capteur dans l'air ambiant à 400 ppm) varie d'un module à l'autre. Elle a été mesurée sur notre module :
+
+1. Laisser chauffer le capteur 15 à 20 minutes à l'air ambiant.
+2. Lire la tension stable sur `A0` : **94 mV**.
+3. Tension à la sortie du capteur : 94 mV ÷ 0,5 (pont diviseur) = **0,188 V**.
+4. Résistance du capteur : Rs = RL × (5 V − 0,188 V) ÷ 0,188 V = 1 kΩ × 25,6 = **25,6 kΩ**.
+5. Sur la courbe du MQ-135 (ppm = 116,6 × (Rs/R0)^−2,769), le rapport Rs/R0 vaut 0,64 à 400 ppm, donc R0 = 25,6 kΩ ÷ 0,64 = **40 kΩ**.
+
+Cette valeur est enregistrée dans `config.h` : `MQ135_R0_DEFAULT_KOHM (40.0f)`.
+
+Le MQ-135 n'est pas un capteur spécifique au CO₂ : il réagit aussi à d'autres gaz. Les valeurs en ppm sont donc une estimation.
+
+---
+
 ### 🔒 Sécurité et branchement des capteurs
 
 Avant tout branchement sur la FRDM-KL27Z :
@@ -539,7 +554,11 @@ Avant tout branchement sur la FRDM-KL27Z :
 5. Calculer et valider tout circuit d'adaptation de tension nécessaire.
 6. Vérifier la capacité de l'alimentation disponible.
 
-**Le SEN0159 ne doit pas être branché directement sur l'entrée ADC du KL27Z.** Sa sortie analogique peut atteindre une tension supérieure à celle admissible par le microcontrôleur. Le pont diviseur est obligatoire pour cette interface.
+**La sortie `AO` du MQ-135 ne doit pas être branchée directement sur l'entrée ADC du KL27Z.** Elle peut atteindre 5 V. Le pont diviseur 1 kΩ / 1 kΩ est obligatoire.
+
+**Le BMP280 (HW-611) doit être alimenté en 3,3 V.** Il n'a pas de régulateur et serait détruit en 5 V.
+
+**Écran LCD :** il doit être alimenté en 5 V. Son module PCF8574 contient des résistances de rappel (environ 4,7 kΩ) vers 5 V sur SDA et SCL, ce qui met environ 4 V sur D14 et D15, au-dessus de la limite de 3,6 V du KL27Z. Le montage fonctionne, mais il est conseillé de débrancher le 5 V du LCD quand il n'est pas utilisé. Une solution conforme serait un convertisseur de niveau I²C 3,3 V ↔ 5 V.
 
 Le fait qu'un capteur utilise une sortie analogique ne signifie pas que sa sortie est électriquement compatible avec l'entrée ADC.
 
@@ -547,25 +566,17 @@ Le fait qu'un capteur utilise une sortie analogique ne signifie pas que sa sorti
 
 ### 📌 État d'avancement
 
-Les pilotes doivent être intégrés et validés progressivement.
+**Validé sur la carte FRDM-KL27Z :**
+- Lecture du BMP280 par I²C (température et pression cohérentes).
+- Lecture du MQ-135 sur `A0` avec le pont diviseur, calibration de `R0` et conversion en ppm.
+- Affichage sur l'écran LCD 16x2 par I²C.
+- Console série avec horodatage de chaque message.
+- Cycle de 5 secondes, préchauffage de 60 secondes, DEL verte à chaque cycle.
+- DEL rouge pour les alertes de CO₂ (1000 / 950 ppm) et de température (> 30 °C).
 
-La configuration matérielle par défaut est le module SEN0159 pour le CO₂, le BMP280 pour la température et la pression, et le MQ-135 comme capteur secondaire optionnel.
-
-Le pilote MG-811 est conservé comme pilote de référence, même si le module SEN0159 est celui utilisé par défaut dans le projet.
-
-**Validation technique réalisée :**
-- Le pilote MG-811 est présent dans le projet.
-- La configuration ADC0_SE1 / PTE16 est identifiée.
-- Le polling de fin de conversion est implémenté avec un délai d'attente borné.
-- Le pilote ADC16 du SDK est intégré à l'édition de liens.
-- Une compilation complète Release a été réalisée avec zéro erreur et zéro avertissement.
-
-**Validations restant à effectuer :**
-- Essais du pilote sur la carte FRDM-KL27Z physique.
-- Vérification électrique du circuit d'adaptation de tension.
-- Validation de l'acquisition avec le capteur réellement branché.
-- Calibration et conversion de la valeur brute en ppm.
-- Validation fonctionnelle de l'ensemble des périphériques et de l'application.
+**Reste à faire :**
+- Filtre à moyenne glissante sur les lectures du MQ-135 (issue #8).
+- Tests (issue #19) et documentation finale (issue #20).
 
 ---
 
@@ -656,8 +667,8 @@ Pour les détails matériels et logiciels, consulter les documentations officiel
 - Documentation NXP FRDM-KL27Z et MKL27Z64VLH4.
 - Documentation du SDK MCUXpresso.
 - Documentation du pilote ADC16 du SDK NXP.
-- Documentation du module DFRobot Gravity SEN0159.
-- Documentation de la sonde MG-811.
-- Documentation du capteur BMP280.
+- Fiche technique du capteur BMP280 (Bosch).
+- Fiche technique du capteur MQ-135.
+- Fiches techniques du contrôleur LCD HD44780 et de l'expandeur I²C PCF8574.
 
 Les limites électriques, les caractéristiques de conversion et les procédures de calibration doivent toujours être validées à partir des fiches techniques correspondant aux références matérielles exactes.
