@@ -210,9 +210,13 @@ static void Process_CO2_Cycle(void)
     Turn_On_Green_LED();
     PulseTimer_Trigger(&s_greenLedPulse, LED_PULSE_DURATION_MS);
 
-    /* Etapes 2 et 4 pour le BMP280 : lecture et affichage LCD (ligne 1). */
+    /* Etapes 2 et 4 pour le BMP280 : lecture, affichage UART et LCD (ligne 1). */
     if (s_bmpInitialized && BMP280_Read(&temperature, &pressure))
     {
+        Log_Printf("Temperature : %d.%02d C | Pression : %u.%02u hPa\r\n",
+                   (int)(temperature / 100), (int)(temperature % 100),
+                   (unsigned int)(pressure / 100U), (unsigned int)(pressure % 100U));
+
         snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
                  (int)(temperature / 100), (int)((temperature % 100) / 10),
                  (unsigned int)(pressure / 100U));
