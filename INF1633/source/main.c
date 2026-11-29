@@ -9,11 +9,13 @@
  * - Phase de prechauffage non-bloquante avec signalisation DEL et UART ;
  * - Sequence nominale stricte :
  *   Clignotement vert -> Lecture -> Calcul -> Affichage -> Verification Seuil -> Attente ;
- * - Allocation 100 % statique (aucune fuite memoire) et supervision sans blocage.
+ * - Allocation 100 % statique (aucune fuite memoire) et supervision sans blocage ;
+ * - Temperature et pression (BMP280) et affichage sur l'ecran LCD 16x2 (bus I2C1).
  */
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <math.h>
 
 #include "board.h"
@@ -31,11 +33,16 @@
 #include "co2_decision.h"
 #include "co2_formatter.h"
 #include "horodatage.h"
+#include "i2c_bus.h"
+#include "sensor_bmp280.h"
+#include "lcd_i2c.h"
 
 /* Etat d'initialisation et de prechauffage du systeme (memoire statique). */
 static bool s_sensorInitialized = false;
 static bool s_timeInitialized   = false;
 static bool s_warmupCompleted   = false;
+static bool s_bmpInitialized    = false;
+static bool s_lcdInitialized    = false;
 
 /* Timers non-bloquants statiques (zero allocation dynamique). */
 static periodic_timer_t s_acquisitionTimer;
@@ -47,6 +54,7 @@ static pulse_timer_t    s_greenLedPulse;
 static void Init_Hardware(void);
 static void Process_Warmup_Phase(void);
 static void Process_CO2_Cycle(void);
+static void Show_LCD_Line(uint8_t row, const char *text);
 
 /*
  * @brief Point d'entree principal du firmware.
@@ -111,6 +119,25 @@ static void Init_Hardware(void)
         Log_Printf("ERREUR : initialisation de la base de temps impossible.\r\n");
     }
 
+    /* Initialiser le bus I2C1 partage par le BMP280 et l'ecran LCD. */
+    I2C_Bus_Init();
+
+    s_bmpInitialized = BMP280_Init();
+    if (!s_bmpInitialized)
+    {
+        Log_Printf("ERREUR : capteur BMP280 introuvable.\r\n");
+    }
+
+    s_lcdInitialized = LCD_Init();
+    if (s_lcdInitialized)
+    {
+        Show_LCD_Line(0U, "INF1633");
+    }
+    else
+    {
+        Log_Printf("ERREUR : ecran LCD introuvable.\r\n");
+    }
+
     /* Initialiser le convertisseur ADC du capteur de CO2. */
     s_sensorInitialized = MG811_Init();
     if (!s_sensorInitialized)
@@ -128,12 +155,13 @@ static void Init_Hardware(void)
 
 /*
  * @brief Gere la periode de prechauffage de maniere non-bloquante avec
- *        clignotement rapide de la DEL Verte (250 ms) et messages UART.
+ *        clignotement rapide de la DEL Verte (250 ms) et messages UART / LCD.
  */
 static void Process_Warmup_Phase(void)
 {
     uint32_t elapsedSec = SystemTime_GetSeconds();
     uint32_t remainingSec;
+    char lcdLine[LCD_LINE_LENGTH + 1U];
 
     if (elapsedSec >= CO2_DEFAULT_WARMUP_SEC)
     {
@@ -153,6 +181,10 @@ static void Process_Warmup_Phase(void)
     {
         remainingSec = CO2_DEFAULT_WARMUP_SEC - elapsedSec;
         Log_Printf(MSG_WARMUP_UART_FMT, (unsigned int)remainingSec);
+
+        snprintf(lcdLine, sizeof(lcdLine), MSG_WARMUP_LCD_LINE2_FMT, (unsigned int)remainingSec);
+        Show_LCD_Line(0U, MSG_WARMUP_LCD_LINE1);
+        Show_LCD_Line(1U, lcdLine);
     }
 }
 
@@ -170,10 +202,27 @@ static void Process_CO2_Cycle(void)
     float co2Ppm;
     co2_status_t status;
     char serialLine[CO2_FORMAT_BUFFER_MIN_SIZE];
+    char lcdLine[LCD_LINE_LENGTH + 1U];
+    int32_t temperature;     /* en centiemes de degre (2534 = 25.34 C) */
+    uint32_t pressure;       /* en Pa (101325 = 1013.25 hPa) */
 
     /* Etape 1 : Clignotement vert (impulsion non-bloquante de debut de cycle) */
     Turn_On_Green_LED();
     PulseTimer_Trigger(&s_greenLedPulse, LED_PULSE_DURATION_MS);
+
+    /* Etapes 2 et 4 pour le BMP280 : lecture et affichage LCD (ligne 1). */
+    if (s_bmpInitialized && BMP280_Read(&temperature, &pressure))
+    {
+        snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
+                 (int)(temperature / 100), (int)((temperature % 100) / 10),
+                 (unsigned int)(pressure / 100U));
+        Show_LCD_Line(0U, lcdLine);
+    }
+    else
+    {
+        Log_Printf("ERREUR : lecture du BMP280 impossible.\r\n");
+        Show_LCD_Line(0U, "BMP280 : erreur");
+    }
 
     if (!s_sensorInitialized)
     {
@@ -206,6 +255,11 @@ static void Process_CO2_Cycle(void)
         Log_Printf("%s", serialLine);
     }
 
+    /* Affichage sur le LCD (ligne 2) : CO2 et minutes depuis le demarrage */
+    snprintf(lcdLine, sizeof(lcdLine), "CO2:%4uppm %3um",
+             (unsigned int)co2Ppm, (unsigned int)(SystemTime_GetSeconds() / 60U));
+    Show_LCD_Line(1U, lcdLine);
+
     /* Etape 5 : Verification du seuil d'alerte (1000 ppm avec hysteresis 950 ppm) */
     status = Evaluate_CO2_Level(co2Ppm);
     if (status == CO2_STATUS_ALERT)
@@ -220,4 +274,22 @@ static void Process_CO2_Cycle(void)
     {
         Turn_On_Red_LED();
     }
+}
+
+/*
+ * @brief Affiche un texte sur une ligne du LCD (0 ou 1). Le texte est complete
+ *        par des espaces pour effacer les anciens caracteres de la ligne.
+ */
+static void Show_LCD_Line(uint8_t row, const char *text)
+{
+    char line[LCD_LINE_LENGTH + 1U];
+
+    if (!s_lcdInitialized)
+    {
+        return;
+    }
+
+    snprintf(line, sizeof(line), "%-16s", text);
+    LCD_SetCursor(0U, row);
+    LCD_Print(line);
 }

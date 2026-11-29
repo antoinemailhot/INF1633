@@ -18,6 +18,9 @@ extern "C" {
 /* Adresse I2C du module : 0x27 (PCF8574) ou 0x3F (PCF8574A). */
 #define LCD_ADDR  0x27U
 
+/* Nombre de caracteres par ligne de l'ecran. */
+#define LCD_LINE_LENGTH  16U
+
 /*
  * @brief Initialise l'ecran en mode 4 bits, 2 lignes, curseur cache.
  * @return true si le module I2C repond.
