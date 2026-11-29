@@ -14,8 +14,8 @@
 
 #include "fsl_debug_console.h"
 
-/* Taille maximale d'un message (sans l'horodatage). */
-#define LOG_BUFFER_SIZE  128U
+/* Taille maximale d'une ligne (horodatage + message). */
+#define LOG_BUFFER_SIZE  160U
 
 /*
  * Convertit la date et l'heure de compilation en secondes.
@@ -47,7 +47,8 @@ static time_t Horodatage_GetCompileTime(void)
 void Log_Printf(const char *format, ...)
 {
     static time_t startTime = 0;
-    char message[LOG_BUFFER_SIZE];
+    char line[LOG_BUFFER_SIZE];
+    int length;
     struct tm *now;
     time_t currentTime;
     va_list args;
@@ -62,12 +63,16 @@ void Log_Printf(const char *format, ...)
     currentTime = startTime + (time_t)SystemTime_GetSeconds();
     now = gmtime(&currentTime);
 
-    /* Mettre en forme le message comme le ferait PRINTF. */
+    /* 1. L'horodatage au debut de la ligne. On utilise snprintf, car le PRINTF
+     *    du SDK ignore le 0 de "%02d" (il afficherait "21:45: 4" au lieu de "21:45:04"). */
+    length = snprintf(line, sizeof(line), "[%04d-%02d-%02d %02d:%02d:%02d] ",
+                      now->tm_year + 1900, now->tm_mon + 1, now->tm_mday,
+                      now->tm_hour, now->tm_min, now->tm_sec);
+
+    /* 2. Le message, ajoute juste apres l'horodatage. */
     va_start(args, format);
-    (void)vsnprintf(message, sizeof(message), format, args);
+    (void)vsnprintf(&line[length], sizeof(line) - (size_t)length, format, args);
     va_end(args);
 
-    PRINTF("[%04d-%02d-%02d %02d:%02d:%02d] %s",
-           now->tm_year + 1900, now->tm_mon + 1, now->tm_mday,
-           now->tm_hour, now->tm_min, now->tm_sec, message);
+    PRINTF("%s", line);
 }
