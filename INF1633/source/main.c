@@ -57,6 +57,14 @@ static void Process_Warmup_Phase(void);
 static void Process_CO2_Cycle(void);
 static void Show_LCD_Line(uint8_t row, const char *text);
 
+/* Variable de changement de page */
+static bool changed = false;
+static int page;
+static float co2_affichage;
+static int32_t temperature_affichage;
+static uint32_t pression_affichage;
+static char lcdLine_affichage[LCD_LINE_LENGTH + 1U];
+
 /*
  * @brief Point d'entree principal du firmware.
  */
@@ -86,6 +94,31 @@ int main(void)
             Process_CO2_Cycle();
         }
 
+        /* 2.1 Choix de l'affichage entre page de temperature ou page pour le CO2*/
+        if(GPIO_PinRead(BOARD_SW1_GPIO, BOARD_SW1_PIN) == 0U){
+            page = 0;
+            changed = true;
+        }
+        if(GPIO_PinRead(BOARD_SW3_GPIO, BOARD_SW3_PIN) == 0U){
+            page = 1;
+            changed = true;
+        }
+
+        /* Verifie quel page afficher sur le LCD */
+        if(changed){
+            switch(page)
+            {
+                case 0 : snprintf(lcdLine_affichage, sizeof(lcdLine_affichage), "%d.%dC %4uhPa",
+                            (int)(temperature_affichage / 100), (int)((temperature_affichage % 100) / 10),
+                            (unsigned int)(pressure / 100U));
+                        Show_LCD_Line(0U, lcdLine_affichage)
+
+                case 1 : snprintf(lcdLine_affichage, sizeof(lcdLine_affichage), "CO2:%4uppm %3um",
+                            (unsigned int)(co2_affichage), (unsigned int)(SystemTime_GetSeconds() / 60U));
+                        Show_LCD_Line(1U, lcdLine_affichage)
+            }
+        }
+
         /* 3. Attente non-bloquante : extinction automatique de l'impulsion DEL Verte */
         if (!PulseTimer_IsActive(&s_greenLedPulse))
         {
@@ -101,6 +134,7 @@ static void Init_Hardware(void)
 {
     BOARD_InitBootClocks();
     BOARD_InitBootPins();
+    BOARD_InitButtonsPins();
 
     /* Initialiser le pilote GPIO des DEL Verte et Rouge (eteintes au depart). */
     LED_Driver_Init();
@@ -224,6 +258,9 @@ static void Process_CO2_Cycle(void)
                  (int)(temperature / 100), (int)((temperature % 100) / 10),
                  (unsigned int)(pressure / 100U));
         Show_LCD_Line(0U, lcdLine);
+        
+        temperature_affichage = temperature;
+        pression_affichage = pression;
 
         tempAlert = (temperature > (TEMP_ALERT_THRESHOLD_C * 100));
         if (tempAlert)
@@ -255,6 +292,9 @@ static void Process_CO2_Cycle(void)
 
     /* Etape 3 : Calcul de la concentration en ppm */
     co2Ppm = Calculate_CO2_PPM(voltage);
+
+    co2_affichage = co2Ppm;
+    
     if (!isfinite(co2Ppm))
     {
         Log_Printf("ERREUR : calcul de concentration CO2 impossible.\r\n");
