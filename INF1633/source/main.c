@@ -11,6 +11,7 @@
  *   Clignotement vert -> Lecture -> Calcul -> Affichage -> Verification Seuil -> Attente ;
  * - Allocation 100 % statique (aucune fuite memoire) et supervision sans blocage ;
  * - Temperature et pression (BMP280) et affichage sur l'ecran LCD 16x2 (bus I2C1) ;
+ * - Selection de la page LCD par boutons poussoirs (SW1 : Temp/Pression, SW3 : CO2) ;
  * - DEL Rouge allumee si le CO2 ou la temperature (> 30 C) est en alerte.
  */
 
@@ -24,6 +25,7 @@
 #include "pin_mux.h"
 #include "clock_config.h"
 #include "fsl_common.h"
+#include "fsl_gpio.h"
 #include "fsl_debug_console.h"
 
 #include "config.h"
@@ -51,19 +53,20 @@ static periodic_timer_t s_warmupBlinkTimer;
 static periodic_timer_t s_warmupLogTimer;
 static pulse_timer_t    s_greenLedPulse;
 
+/* Variables de selection et rafraichissement du menu LCD */
+static bool     s_pageChanged           = false;
+static uint8_t  s_selectedPage          = 0U;
+static float    s_co2Affichage          = 0.0f;
+static int32_t  s_temperatureAffichage  = 0;
+static uint32_t s_pressionAffichage     = 0U;
+static bool     s_hasValidMeasures      = false;
+
 /* Prototypes des fonctions applicatives. */
 static void Init_Hardware(void);
 static void Process_Warmup_Phase(void);
 static void Process_CO2_Cycle(void);
+static void Update_LCD_Selected_Page(void);
 static void Show_LCD_Line(uint8_t row, const char *text);
-
-/* Variable de changement de page */
-static bool changed = false;
-static int page;
-static float co2_affichage;
-static int32_t temperature_affichage;
-static uint32_t pression_affichage;
-static char lcdLine_affichage[LCD_LINE_LENGTH + 1U];
 
 /*
  * @brief Point d'entree principal du firmware.
@@ -94,29 +97,28 @@ int main(void)
             Process_CO2_Cycle();
         }
 
-        /* 2.1 Choix de l'affichage entre page de temperature ou page pour le CO2*/
-        if(GPIO_PinRead(BOARD_SW1_GPIO, BOARD_SW1_PIN) == 0U){
-            page = 0;
-            changed = true;
-        }
-        if(GPIO_PinRead(BOARD_SW3_GPIO, BOARD_SW3_PIN) == 0U){
-            page = 1;
-            changed = true;
-        }
-
-        /* Verifie quel page afficher sur le LCD */
-        if(changed){
-            switch(page)
+        /* 2.1 Choix de l'affichage entre page Temperature/Pression (SW1) et page CO2 (SW3) */
+        if (GPIO_PinRead(BOARD_SW1_GPIO, BOARD_SW1_GPIO_PIN) == 0U)
+        {
+            if (s_selectedPage != 0U)
             {
-                case 0 : snprintf(lcdLine_affichage, sizeof(lcdLine_affichage), "%d.%dC %4uhPa",
-                            (int)(temperature_affichage / 100), (int)((temperature_affichage % 100) / 10),
-                            (unsigned int)(pressure / 100U));
-                        Show_LCD_Line(0U, lcdLine_affichage)
-
-                case 1 : snprintf(lcdLine_affichage, sizeof(lcdLine_affichage), "CO2:%4uppm %3um",
-                            (unsigned int)(co2_affichage), (unsigned int)(SystemTime_GetSeconds() / 60U));
-                        Show_LCD_Line(1U, lcdLine_affichage)
+                s_selectedPage = 0U;
+                s_pageChanged = true;
             }
+        }
+        else if (GPIO_PinRead(BOARD_SW3_GPIO, BOARD_SW3_GPIO_PIN) == 0U)
+        {
+            if (s_selectedPage != 1U)
+            {
+                s_selectedPage = 1U;
+                s_pageChanged = true;
+            }
+        }
+
+        if (s_pageChanged)
+        {
+            Update_LCD_Selected_Page();
+            s_pageChanged = false;
         }
 
         /* 3. Attente non-bloquante : extinction automatique de l'impulsion DEL Verte */
@@ -224,12 +226,7 @@ static void Process_Warmup_Phase(void)
 }
 
 /*
- * @brief Execute la sequence applicative complete a chaque cycle de 5 secondes :
- *        1. Clignotement vert
- *        2. Lecture
- *        3. Calcul
- *        4. Affichage
- *        5. Verification Seuil
+ * @brief Execute la sequence applicative complete a chaque cycle de 5 secondes.
  */
 static void Process_CO2_Cycle(void)
 {
@@ -237,30 +234,24 @@ static void Process_CO2_Cycle(void)
     float co2Ppm;
     co2_status_t status;
     char serialLine[CO2_FORMAT_BUFFER_MIN_SIZE];
-    char lcdLine[LCD_LINE_LENGTH + 1U];
-    int32_t temperature;     /* en centiemes de degre (2534 = 25.34 C) */
-    uint32_t pressure;       /* en Pa (101325 = 1013.25 hPa) */
+    int32_t temperature;
+    uint32_t pressure;
     bool tempAlert = false;
 
     /* Etape 1 : Clignotement vert (impulsion non-bloquante de debut de cycle) */
     Turn_On_Green_LED();
     PulseTimer_Trigger(&s_greenLedPulse, LED_PULSE_DURATION_MS);
 
-    /* Etapes 2 et 4 pour le BMP280 : lecture, affichage UART et LCD (ligne 1),
-     * puis comparaison avec le seuil de temperature (verifie a l'etape 5). */
+    /* Etapes 2 et 4 pour le BMP280 : lecture, affichage UART et memorisation */
     if (s_bmpInitialized && BMP280_Read(&temperature, &pressure))
     {
         Log_Printf("Temperature : %d.%02d C | Pression : %u.%02u hPa\r\n",
                    (int)(temperature / 100), (int)(temperature % 100),
                    (unsigned int)(pressure / 100U), (unsigned int)(pressure % 100U));
 
-        snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
-                 (int)(temperature / 100), (int)((temperature % 100) / 10),
-                 (unsigned int)(pressure / 100U));
-        Show_LCD_Line(0U, lcdLine);
-        
-        temperature_affichage = temperature;
-        pression_affichage = pression;
+        s_temperatureAffichage = temperature;
+        s_pressionAffichage = pressure;
+        s_hasValidMeasures = true;
 
         tempAlert = (temperature > (TEMP_ALERT_THRESHOLD_C * 100));
         if (tempAlert)
@@ -292,9 +283,6 @@ static void Process_CO2_Cycle(void)
 
     /* Etape 3 : Calcul de la concentration en ppm */
     co2Ppm = Calculate_CO2_PPM(voltage);
-
-    co2_affichage = co2Ppm;
-    
     if (!isfinite(co2Ppm))
     {
         Log_Printf("ERREUR : calcul de concentration CO2 impossible.\r\n");
@@ -302,21 +290,19 @@ static void Process_CO2_Cycle(void)
         return;
     }
 
+    s_co2Affichage = co2Ppm;
+    s_hasValidMeasures = true;
+
     /* Etape 4 : Affichage sur le terminal serie au format normalise */
     if (Format_CO2_Serial_Line(co2Ppm, serialLine, sizeof(serialLine)))
     {
         Log_Printf("%s", serialLine);
     }
 
-    /* Affichage sur le LCD (ligne 2) : CO2 et minutes depuis le demarrage */
-    snprintf(lcdLine, sizeof(lcdLine), "CO2:%4uppm %3um",
-             (unsigned int)co2Ppm, (unsigned int)(SystemTime_GetSeconds() / 60U));
-    Show_LCD_Line(1U, lcdLine);
+    /* Rafraichir la page actuellement selectionnee sur le LCD */
+    Update_LCD_Selected_Page();
 
-    /* Etape 5 : Verification des seuils d'alerte :
-     * - CO2 : 1000 ppm avec hysteresis 950 ppm ;
-     * - Temperature : 30 C (BMP280).
-     * La DEL Rouge reste allumee tant qu'une des deux alertes est active. */
+    /* Etape 5 : Verification des seuils d'alerte */
     status = Evaluate_CO2_Level(co2Ppm);
     if ((status != CO2_STATUS_NORMAL) || tempAlert)
     {
@@ -329,8 +315,44 @@ static void Process_CO2_Cycle(void)
 }
 
 /*
- * @brief Affiche un texte sur une ligne du LCD (0 ou 1). Le texte est complete
- *        par des espaces pour effacer les anciens caracteres de la ligne.
+ * @brief Met a jour l'ecran LCD selon la page choisie par les boutons SW1 / SW3.
+ */
+static void Update_LCD_Selected_Page(void)
+{
+    char lcdLine[LCD_LINE_LENGTH + 1U];
+
+    if (!s_hasValidMeasures)
+    {
+        return;
+    }
+
+    switch (s_selectedPage)
+    {
+        case 0U:
+            Show_LCD_Line(0U, "Mode: Temp/Pres");
+            snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
+                     (int)(s_temperatureAffichage / 100),
+                     (int)((s_temperatureAffichage % 100) / 10),
+                     (unsigned int)(s_pressionAffichage / 100U));
+            Show_LCD_Line(1U, lcdLine);
+            break;
+
+        case 1U:
+            Show_LCD_Line(0U, "Mode: CO2 / Temps");
+            snprintf(lcdLine, sizeof(lcdLine), "CO2:%4uppm %3um",
+                     (unsigned int)s_co2Affichage,
+                     (unsigned int)(SystemTime_GetSeconds() / 60U));
+            Show_LCD_Line(1U, lcdLine);
+            break;
+
+        default:
+            s_selectedPage = 0U;
+            break;
+    }
+}
+
+/*
+ * @brief Affiche un texte sur une ligne du LCD (0 ou 1).
  */
 static void Show_LCD_Line(uint8_t row, const char *text)
 {
