@@ -672,3 +672,87 @@ Pour les détails matériels et logiciels, consulter les documentations officiel
 - Fiches techniques du contrôleur LCD HD44780 et de l'expandeur I²C PCF8574.
 
 Les limites électriques, les caractéristiques de conversion et les procédures de calibration doivent toujours être validées à partir des fiches techniques correspondant aux références matérielles exactes.
+
+---
+
+### 🗺️ Diagrammes d'architecture et de flux (Mermaid)
+
+#### 1. Architecture matérielle et bus de communication
+```mermaid
+flowchart LR
+    subgraph FRDM["Carte NXP FRDM-KL27Z (MKL27Z64VLH4)"]
+        ADC["ADC0_SE1 (A0 / PTE16)"]
+        I2C["Bus I2C1 (D14 PTD6 SDA / D15 PTD7 SCL)"]
+        GPIO_LED["GPIO PORTB (PTB18 Rouge / PTB19 Verte)"]
+        GPIO_BTN["Boutons (SW1 PTA4 / SW3 PTC1)"]
+        UART["Debug UART0 (115200 bauds)"]
+    end
+
+    CO2["Capteur CO2 (SEN0159 / MQ-135)"] -->|"Analogique (Pont diviseur <= 3.3V)"| ADC
+    BMP["Capteur BMP280 (0x76)"] <-->|"3.3V I2C"| I2C
+    LCD["Ecran LCD 16x2 PCF8574 (0x27/0x3F)"] <-->|"5V I2C"| I2C
+    GPIO_LED --> LEDS["DEL Verte (Cycle) & DEL Rouge (Alerte)"]
+    GPIO_BTN -->|"Selection page LCD"| FRDM
+    UART --> PC["Terminal Serie PC"]
+```
+
+#### 2. Architecture logicielle modulaire
+```mermaid
+graph TD
+    MAIN["main.c (Boucle non-bloquante 5 s)"]
+    CFG["config.h (Seuils, calibration, warm-up)"]
+    TIME["system_time.{h,c} (SysTick 1 ms & timers sans derive)"]
+    
+    ADC_DRV["sensor_mg811.{h,c} (Acquisition ADC)"]
+    CONV["atom_conversion.{h,c} (Tension -> PPM)"]
+    DEC["co2_decision.{h,c} (Hysteresis 1000 / 950 ppm)"]
+    FMT["co2_formatter.{h,c} (Formatage texte)"]
+    
+    I2C_DRV["i2c_bus.{h,c} (Pilote I2C1)"]
+    BMP_DRV["sensor_bmp280.{h,c} (Temp & Pression)"]
+    LCD_DRV["lcd_i2c.{h,c} (Affichage 16x2)"]
+    LED_DRV["led_driver.{h,c} (DEL Verte & Rouge)"]
+    LOG["horodatage.{h,c} (Logs UART)"]
+
+    MAIN --> CFG
+    MAIN --> TIME
+    MAIN --> ADC_DRV
+    MAIN --> CONV
+    MAIN --> DEC
+    MAIN --> FMT
+    MAIN --> BMP_DRV
+    MAIN --> LCD_DRV
+    MAIN --> LED_DRV
+    MAIN --> LOG
+
+    BMP_DRV --> I2C_DRV
+    LCD_DRV --> I2C_DRV
+    CONV --> CFG
+    DEC --> CFG
+```
+
+#### 3. Machine à états du cycle système (5 secondes)
+```mermaid
+stateDiagram-v2
+    [*] --> Initialisation
+    Initialisation --> Prechauffage : Materiel pret
+    
+    state Prechauffage {
+        [*] --> AttenteChauffe
+        AttenteChauffe --> AttenteChauffe : Clignotement DEL Verte (250 ms)\n& Decompte UART/LCD
+    }
+    
+    Prechauffage --> RegimeNominal : Temps ecoule (60 s)
+    
+    state RegimeNominal {
+        [*] --> Attente5s
+        Attente5s --> Acquisition : Echeance 5000 ms (SysTick)
+        Acquisition --> Evaluation : Lecture ADC + BMP280\nCalcul PPM & Affichage
+        
+        Evaluation --> EtatNormal : CO2 < 950 ppm\net Temp <= 30 C
+        Evaluation --> EtatAlerte : CO2 >= 1000 ppm\nou Temp > 30 C
+        
+        EtatNormal --> Attente5s : DEL Rouge OFF + Impulsion Verte
+        EtatAlerte --> Attente5s : DEL Rouge ON + Impulsion Verte
+    }
+```
