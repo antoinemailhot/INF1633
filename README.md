@@ -689,7 +689,7 @@ flowchart LR
     end
 
     CO2["Capteur CO2 (SEN0159 / MQ-135)"] -->|"Analogique (Pont diviseur <= 3.3V)"| ADC
-    BMP["Capteur BMP280 (0x76)"] <-->|"3.3V I2C"| I2C
+    BMP["Capteur BMP280 (0x76)"] <-->|"5V I2C"| I2C
     LCD["Ecran LCD 16x2 PCF8574 (0x27/0x3F)"] <-->|"5V I2C"| I2C
     GPIO_LED --> LEDS["DEL Verte (Cycle) & DEL Rouge (Alerte)"]
     GPIO_BTN -->|"Selection page LCD"| FRDM
