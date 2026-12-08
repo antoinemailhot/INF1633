@@ -2,7 +2,7 @@
 
 ## Automne 2026
 
-## PROJET DE FIN DE SESSION — [50 %]
+## PROJET DE FIN DE SESSION 
 
 ### LECTURE DES DONNÉES DE CAPTEURS SUR ÉCRAN LCD VIA LA CARTE KL27Z
 
@@ -11,7 +11,7 @@
 
 ---
 
-### 👥 Membres de l'équipe
+###  Membres de l'équipe
 
 - **Antoine Mailhot**
 - **William Lamoureux**
@@ -19,13 +19,13 @@
 
 ---
 
-### 📝 Titre du projet
+###  Titre du projet
 
 **Groupe 1 : Idée 1 et idée 7 — Projet unifié : Station de surveillance environnementale (Température, Pression et CO₂)**
 
 ---
 
-### 🎯 Objectif général
+###  Objectif général
 
 Développer un programme en langage C/C++ sur la carte NXP FRDM-KL27Z (microcontrôleur MKL27Z64VLH4) permettant de surveiller différentes conditions environnementales.
 
@@ -41,7 +41,7 @@ L'architecture logicielle doit permettre de prendre en charge différents capteu
 
 ---
 
-### 🛠️ Matériel et capteurs utilisés
+###  Matériel et capteurs utilisés
 
 - **Microcontrôleur :** Carte NXP FRDM-KL27Z (`MKL27Z64VLH4`).
 
@@ -65,7 +65,7 @@ L'architecture logicielle doit permettre de prendre en charge différents capteu
 
 ---
 
-### 🔍 Alignement avec les exigences générales du cours
+###  Alignement avec les exigences générales du cours
 
 - **Utilisation de la carte KL27Z :** le microcontrôleur MKL27Z64VLH4 orchestre le système.
 - **Communication avec les capteurs :** bus I²C pour le BMP280 et l'écran LCD, entrée ADC pour le MQ-135.
@@ -78,7 +78,7 @@ L'architecture logicielle doit permettre de prendre en charge différents capteu
 
 ---
 
-### ⚙️ Fonctionnalités principales
+###  Fonctionnalités principales
 
 #### 1. Acquisition des données
 
@@ -118,7 +118,7 @@ Le système prévoit un cycle d'acquisition nominal toutes les cinq secondes.
 
 ---
 
-### 🧩 Architecture logicielle et pilotes
+###  Architecture logicielle et pilotes
 
 Le logiciel doit être organisé en modules indépendants afin de faciliter l'ajout, le remplacement et la maintenance des capteurs.
 
@@ -145,7 +145,7 @@ La compatibilité entre différents capteurs doit également tenir compte de leu
 
 ---
 
-### 🔌 Interfaces matérielles
+###  Interfaces matérielles
 
 | Composant | Interface | Broches FRDM-KL27Z | Alimentation |
 |---|---|---|---|
@@ -160,7 +160,7 @@ Toute entrée analogique doit respecter les limites électriques du microcontrô
 
 ---
 
-### ⏱️ Gestion temporelle
+###  Gestion temporelle
 
 - Période nominale d'acquisition : 5 secondes.
 - Gestion des délais d'initialisation et de stabilisation propres aux capteurs.
@@ -169,7 +169,7 @@ Toute entrée analogique doit respecter les limites électriques du microcontrô
 
 ---
 
-### 💻 Environnement de développement
+###  Environnement de développement
 
 Cette section documente l'environnement utilisé pour développer, compiler et maintenir le projet. Elle vise à permettre à chaque membre de l'équipe de reproduire les opérations sur son propre poste de travail.
 
@@ -436,7 +436,7 @@ Cela confirme que le pilote MG-811 et le pilote ADC16 ont été compilés et int
 
 ---
 
-### 🧪 Pilote MG-811 — Acquisition ADC
+###  Pilote MG-811 — Acquisition ADC
 
 #### 1. Rôle du pilote
 
@@ -527,7 +527,7 @@ La calibration automatique du convertisseur ADC n'est pas encore effectuée par 
 
 ---
 
-### 🧪 Calibration du MQ-135
+###  Calibration du MQ-135
 
 La valeur `R0` (résistance du capteur dans l'air ambiant à 400 ppm) varie d'un module à l'autre. Elle a été mesurée sur notre module :
 
@@ -543,7 +543,7 @@ Le MQ-135 n'est pas un capteur spécifique au CO₂ : il réagit aussi à d'autr
 
 ---
 
-### 🔒 Sécurité et branchement des capteurs
+###  Sécurité et branchement des capteurs
 
 Avant tout branchement sur la FRDM-KL27Z :
 
@@ -564,7 +564,7 @@ Le fait qu'un capteur utilise une sortie analogique ne signifie pas que sa sorti
 
 ---
 
-### 📌 État d'avancement
+###  État d'avancement
 
 **Validé sur la carte FRDM-KL27Z :**
 - Lecture du BMP280 par I²C (température et pression cohérentes).
@@ -580,7 +580,7 @@ Le fait qu'un capteur utilise une sortie analogique ne signifie pas que sa sorti
 
 ---
 
-### 🤝 Contribution et gestion des versions
+###  Contribution et gestion des versions
 
 Le dépôt Git constitue la source de référence du projet.
 
@@ -675,7 +675,7 @@ Les limites électriques, les caractéristiques de conversion et les procédures
 
 ---
 
-### 🗺️ Diagrammes d'architecture et de flux (Mermaid)
+###  Diagrammes d'architecture et de flux (Mermaid)
 
 #### 1. Architecture matérielle et bus de communication
 ```mermaid
