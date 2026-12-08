@@ -59,7 +59,8 @@ static uint8_t  s_selectedPage          = 0U;
 static float    s_co2Affichage          = 0.0f;
 static int32_t  s_temperatureAffichage  = 0;
 static uint32_t s_pressionAffichage     = 0U;
-static bool     s_hasValidMeasures      = false;
+static bool     s_bmpOk                 = false;   /* derniere lecture BMP280 valide */
+static bool     s_co2Ok                 = false;   /* derniere mesure CO2 valide */
 
 /* Prototypes des fonctions applicatives. */
 static void Init_Hardware(void);
@@ -95,6 +96,10 @@ int main(void)
         if (PeriodicTimer_IsDue(&s_acquisitionTimer))
         {
             Process_CO2_Cycle();
+
+            /* Rafraichir la page choisie apres chaque cycle, meme si un capteur
+             * est en erreur (Process_CO2_Cycle peut sortir avant la fin). */
+            Update_LCD_Selected_Page();
         }
 
         /* 2.1 Choix de l'affichage entre page Temperature/Pression (SW1) et page CO2 (SW3) */
@@ -251,7 +256,7 @@ static void Process_CO2_Cycle(void)
 
         s_temperatureAffichage = temperature;
         s_pressionAffichage = pressure;
-        s_hasValidMeasures = true;
+        s_bmpOk = true;
 
         tempAlert = (temperature > (TEMP_ALERT_THRESHOLD_C * 100));
         if (tempAlert)
@@ -262,8 +267,11 @@ static void Process_CO2_Cycle(void)
     else
     {
         Log_Printf("ERREUR : lecture du BMP280 impossible.\r\n");
-        Show_LCD_Line(0U, "BMP280 : erreur");
+        s_bmpOk = false;
     }
+
+    /* Remis a vrai seulement si la mesure de CO2 se rend jusqu'au bout. */
+    s_co2Ok = false;
 
     if (!s_sensorInitialized)
     {
@@ -291,7 +299,7 @@ static void Process_CO2_Cycle(void)
     }
 
     s_co2Affichage = co2Ppm;
-    s_hasValidMeasures = true;
+    s_co2Ok = true;
 
     /* Etape 4 : Affichage sur le terminal serie au format normalise */
     if (Format_CO2_Serial_Line(co2Ppm, serialLine, sizeof(serialLine)))
@@ -299,11 +307,14 @@ static void Process_CO2_Cycle(void)
         Log_Printf("%s", serialLine);
     }
 
-    /* Rafraichir la page actuellement selectionnee sur le LCD */
-    Update_LCD_Selected_Page();
-
     /* Etape 5 : Verification des seuils d'alerte */
     status = Evaluate_CO2_Level(co2Ppm);
+    if (status == CO2_STATUS_ALERT)
+    {
+        Log_Printf("ALERTE : concentration de CO2 superieure a %u ppm.\r\n",
+                   (unsigned int)Get_CO2_Alert_Threshold());
+    }
+
     if ((status != CO2_STATUS_NORMAL) || tempAlert)
     {
         Turn_On_Red_LED();
@@ -321,28 +332,37 @@ static void Update_LCD_Selected_Page(void)
 {
     char lcdLine[LCD_LINE_LENGTH + 1U];
 
-    if (!s_hasValidMeasures)
-    {
-        return;
-    }
-
     switch (s_selectedPage)
     {
         case 0U:
             Show_LCD_Line(0U, "Mode: Temp/Pres");
-            snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
-                     (int)(s_temperatureAffichage / 100),
-                     (int)((s_temperatureAffichage % 100) / 10),
-                     (unsigned int)(s_pressionAffichage / 100U));
-            Show_LCD_Line(1U, lcdLine);
+            if (s_bmpOk)
+            {
+                snprintf(lcdLine, sizeof(lcdLine), "%d.%dC  %4uhPa",
+                         (int)(s_temperatureAffichage / 100),
+                         (int)((s_temperatureAffichage % 100) / 10),
+                         (unsigned int)(s_pressionAffichage / 100U));
+                Show_LCD_Line(1U, lcdLine);
+            }
+            else
+            {
+                Show_LCD_Line(1U, "BMP280 : erreur");
+            }
             break;
 
         case 1U:
-            Show_LCD_Line(0U, "Mode: CO2 / Temps");
-            snprintf(lcdLine, sizeof(lcdLine), "CO2:%4uppm %3um",
-                     (unsigned int)s_co2Affichage,
-                     (unsigned int)(SystemTime_GetSeconds() / 60U));
-            Show_LCD_Line(1U, lcdLine);
+            Show_LCD_Line(0U, "Mode: CO2");
+            if (s_co2Ok)
+            {
+                snprintf(lcdLine, sizeof(lcdLine), "CO2:%4uppm %3um",
+                         (unsigned int)s_co2Affichage,
+                         (unsigned int)(SystemTime_GetSeconds() / 60U));
+                Show_LCD_Line(1U, lcdLine);
+            }
+            else
+            {
+                Show_LCD_Line(1U, "CO2 : erreur");
+            }
             break;
 
         default:
